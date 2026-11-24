@@ -3,6 +3,8 @@
 struct PointLight {
     vec4 position;
     vec4 color_intensity;
+    mat4 shadow_projection[6];
+    vec4 shadow_info;
 };
 
 struct SpotLight {
@@ -10,10 +12,12 @@ struct SpotLight {
     vec4 direction;
     vec4 color_intensity;
     vec4 angles;
+    mat4 shadow_projection;
 };
 
 layout(std140, set = 0, binding = 0) uniform SceneData {
     mat4 view_projection;
+    mat4 directional_shadow_projection;
     vec4 camera_position;
     vec4 directional_direction;
     vec4 directional_color;
@@ -46,11 +50,13 @@ layout(push_constant) uniform PipelineConsts {
 layout(set = 2, binding = 0) uniform sampler2D albedo_texture;
 layout(set = 2, binding = 1) uniform sampler2D specular_texture;
 layout(set = 2, binding = 2) uniform sampler2D emissive_texture;
+layout(set = 0, binding = 3) uniform sampler2DArrayShadow shadow_map;
 
 layout(location = 0) in vec3 inWorldPosition;
 layout(location = 1) in vec3 inWorldNormal;
 layout(location = 2) in vec3 inColor;
 layout(location = 3) in vec2 inCoord;
+layout(location = 4) in vec4 inDirectionalShadowPosition;
 layout(location = 0) out vec4 outColor;
 
 const uint TEXTURE_EFFECT_NONE = 0;
@@ -180,6 +186,45 @@ vec3 calculateBlinnPhong(vec3 normal, vec3 view_direction, vec3 light_direction,
     return (diffuse + specular) * intensity;
 }
 
+float sampleShadow(vec4 light_position, float layer) {
+    if (scene_data.light_counts.w == 0) {
+        return 1.0;
+    }
+    if (light_position.w <= 0.0) {
+        return 1.0;
+    }
+    vec3 projected_position = light_position.xyz / light_position.w;
+    vec2 texture_coordinates = projected_position.xy * 0.5 + 0.5;
+    if (projected_position.z < 0.0 || projected_position.z > 1.0 ||
+        any(lessThan(texture_coordinates, vec2(0.0))) ||
+        any(greaterThan(texture_coordinates, vec2(1.0)))) {
+        return 1.0;
+    }
+    return texture(shadow_map, vec4(texture_coordinates, layer,
+        projected_position.z - 0.0005));
+}
+
+uint pointShadowFace(vec3 direction) {
+    vec3 absolute_direction = abs(direction);
+    if (absolute_direction.x >= absolute_direction.y &&
+        absolute_direction.x >= absolute_direction.z) {
+        if (direction.x >= 0.0) {
+            return 0;
+        }
+        return 1;
+    }
+    if (absolute_direction.y >= absolute_direction.z) {
+        if (direction.y >= 0.0) {
+            return 2;
+        }
+        return 3;
+    }
+    if (direction.z >= 0.0) {
+        return 4;
+    }
+    return 5;
+}
+
 void main() {
     vec3 albedo = model_data.albedo.rgb * inColor;
     if (model_data.material_params.y > 0.5) {
@@ -195,18 +240,26 @@ void main() {
     vec3 view_direction = normalize(scene_data.camera_position.xyz - inWorldPosition);
     vec3 result = albedo * scene_data.ambient_color.rgb * scene_data.ambient_color.a;
     vec3 directional_light_direction = normalize(-scene_data.directional_direction.xyz);
-    result += calculateBlinnPhong(normal, view_direction, directional_light_direction,
-        scene_data.directional_color.rgb, scene_data.directional_color.a,
-        albedo, specular_color, model_data.material_params.x);
+    if (scene_data.light_counts.z != 0u) {
+        float shadow = sampleShadow(inDirectionalShadowPosition, 0.0);
+        result += calculateBlinnPhong(normal, view_direction, directional_light_direction,
+            scene_data.directional_color.rgb, scene_data.directional_color.a,
+            albedo, specular_color, model_data.material_params.x) * shadow;
+    }
     for (uint i = 0; i < scene_data.light_counts.x; i++) {
         vec3 offset = point_lights[i].position.xyz - inWorldPosition;
         float distance_squared = max(dot(offset, offset), 0.01);
         vec3 light_direction = normalize(offset);
         float attenuation = 1.0 / distance_squared;
+        uint shadow_face = pointShadowFace(inWorldPosition - point_lights[i].position.xyz);
+        vec4 point_shadow_position = point_lights[i].shadow_projection[shadow_face] *
+            vec4(inWorldPosition, 1.0);
+        float shadow = sampleShadow(point_shadow_position,
+            point_lights[i].shadow_info.x + float(shadow_face));
         result += calculateBlinnPhong(normal, view_direction, light_direction,
             point_lights[i].color_intensity.rgb,
             point_lights[i].color_intensity.a * attenuation,
-            albedo, specular_color, model_data.material_params.x);
+            albedo, specular_color, model_data.material_params.x) * shadow;
     }
     for (uint i = 0; i < scene_data.light_counts.y; i++) {
         vec3 offset = spot_lights[i].position.xyz - inWorldPosition;
@@ -223,10 +276,12 @@ void main() {
             spot_factor = step(outer_cos, theta);
         }
         float attenuation = spot_factor / distance_squared;
+        vec4 spot_shadow_position = spot_lights[i].shadow_projection * vec4(inWorldPosition, 1.0);
+        float shadow = sampleShadow(spot_shadow_position, spot_lights[i].angles.z);
         result += calculateBlinnPhong(normal, view_direction, light_direction,
             spot_lights[i].color_intensity.rgb,
             spot_lights[i].color_intensity.a * attenuation,
-            albedo, specular_color, model_data.material_params.x);
+            albedo, specular_color, model_data.material_params.x) * shadow;
     }
     result += emissive_color;
     outColor = vec4(result, 1.0);

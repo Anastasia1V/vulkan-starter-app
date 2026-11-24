@@ -134,6 +134,7 @@ endif()
 
 	compile_shader(tetrahedron.vert)
 	compile_shader(tetrahedron.frag)
+	compile_shader(shadow.vert)
 
 add_custom_target(shaders DEPENDS ${_SHADER_BINARIES})
 add_dependencies(${PROJECT_NAME} shaders)

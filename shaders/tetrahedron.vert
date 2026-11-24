@@ -2,6 +2,7 @@
 
 layout(std140, set = 0, binding = 0) uniform SceneData {
     mat4 view_projection;
+    mat4 directional_shadow_projection;
     vec4 camera_position;
     vec4 directional_direction;
     vec4 directional_color;
@@ -31,11 +32,13 @@ layout(location = 0) out vec3 outWorldPosition;
 layout(location = 1) out vec3 outWorldNormal;
 layout(location = 2) out vec3 outColor;
 layout(location = 3) out vec2 outCoord;
+layout(location = 4) out vec4 outDirectionalShadowPosition;
 
 void main() {
     vec4 world_position = model_data.model_matrix * vec4(inPosition, 1.0);
     gl_Position = scene_data.view_projection * world_position;
     outWorldPosition = world_position.xyz;
+    outDirectionalShadowPosition = scene_data.directional_shadow_projection * world_position;
     outWorldNormal = transpose(inverse(mat3(model_data.model_matrix))) * inNormal;
     outColor = inColor;
     outCoord = inCoord;
