@@ -1,5 +1,31 @@
 # 🌋 Vulkan Starter App
 
+## Для Windows (Visual Studio Code) работает следующая последовательность действий:
+```cmd
+git clone https://github.com/Anastasia1V/vulkan-starter-app
+cd vulkan-starter-app
+```
+
+Из терминала:
+```cmd
+cmake --preset msvc-debug
+cmake --build build-debug --parallel
+build-debug\Debug\vulkan-starter-app.exe
+```
+
+При открытии vulkan-starter-app в Visual Studio Code CMake может автоматически выполнить некорректную сборку. 
+
+В таком случае следует удалить каталог сборки, выполнив:
+```cmd
+rmdir /s /q build-debug
+```
+и запустить сборку вручную:
+```cmd
+cmake --preset msvc-debug
+cmake --build build-debug --parallel
+build-debug\Debug\vulkan-starter-app.exe
+```
+
 ## Getting started
 
 You need C++ compiler, Vulkan SDK and CMake installed before you can build this project.
